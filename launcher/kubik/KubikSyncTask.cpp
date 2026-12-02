@@ -123,9 +123,11 @@ void KubikSyncTask::executeTask()
     }
     setStatus(tr("Checking the mods for %1").arg(m_pack.serverName));
 
-    QFile sidecar(sidecarPath(m_instance));
+    // Read and closed here, before anything else. With nothing to download, apply() runs inside this
+    // function and replaces this file; Windows refuses to replace a file that is still open, so a
+    // handle kept to the end of the function failed every Play after the first ("could not record").
     Kubik::ManagedState current;
-    if (sidecar.open(QIODevice::ReadOnly)) {
+    if (QFile sidecar(sidecarPath(m_instance)); sidecar.open(QIODevice::ReadOnly)) {
         current = Kubik::readManagedState(sidecar.readAll()).value_or(Kubik::ManagedState{});
     }
 
@@ -243,6 +245,7 @@ void KubikSyncTask::apply()
     QSaveFile sidecar(sidecarPath(m_instance));
     FS::ensureFilePathExists(sidecar.fileName());
     if (!sidecar.open(QIODevice::WriteOnly) || sidecar.write(Kubik::writeManagedState(m_plan.next)) < 0 || !sidecar.commit()) {
+        qWarning() << "KubikSyncTask: managed.json could not be written" << sidecar.fileName() << sidecar.errorString();
         emitFailed(tr("KubikLauncher could not record the mods it installed in %1.").arg(m_instance->name()));
         return;
     }
